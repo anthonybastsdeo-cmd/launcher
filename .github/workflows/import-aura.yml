@@ -1,0 +1,66 @@
+name: Importar AURA OS e compilar APK de teste
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      commit: ${{ steps.import.outputs.commit }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Importar arquivo ZIP conferido
+        id: import
+        run: |
+          set -euo pipefail
+          archive=AURA-OS-1.42.0-OpenSource.zip
+          echo "9d9cbe47987359f1bd1321e7c4d111076b10a608a41dd3a6d6b44753cff0bf07  $archive" | sha256sum -c -
+          python - <<'PY'
+          import zipfile, pathlib
+          with zipfile.ZipFile("AURA-OS-1.42.0-OpenSource.zip") as z:
+              assert z.testzip() is None
+              for f in z.infolist():
+                  p=pathlib.PurePosixPath(f.filename)
+                  assert not p.is_absolute() and ".." not in p.parts and ".git" not in p.parts
+                  if str(p).startswith(".github/workflows/"):
+                      continue
+                  z.extract(f)
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git rm -- "$archive"
+          git commit -m "Import AURA OS 1.42.0 Final Visual source"
+          git push origin HEAD:main
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+  build:
+    needs: import
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.import.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Android SDK
+        run: |
+          export ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+      - name: Testar e compilar
+        run: |
+          export ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          bash tests/run-smart-tests.sh
+          bash build-apk.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AURA-OS-1.42.0-Teste
+          path: build/*.apk
+          if-no-files-found: error
