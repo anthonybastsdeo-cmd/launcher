@@ -1,0 +1,9 @@
+# Jarvis por voz — AURA 1.34.0 (teste)
+Em Jarvis → Voz → Ativação por “E aí, Jarvis”, escolha a tela inicial ou a tela inicial e outros apps. O primeiro uso baixa o transcritor de português (32.453.112 bytes) do repositório da Alpha Cephei, confere SHA-256 e instala na área privada do app. Autorize o microfone. Para o segundo modo, autorize também aparecer sobre outros apps. Feche o painel e diga “E aí, Jarvis, abre a câmera”. A Home precisa estar desbloqueada. A opção Pausar na notificação desativa a chamada.
+
+O detector de chamadas usa microWakeWord e comparação acústica com exemplos sintéticos em português. O áudio PCM é mantido em memória. A transcrição usa Vosk e, no Android 13 ou superior, pode ser refinada pelo reconhecedor instalado no aparelho que aceita áudio externo. Aplicativos reconhecidos abrem diretamente, quando permitido. Se o Android bloquear uma abertura em segundo plano, toque na cápsula ou na notificação. Apps protegidos podem ocultar sobreposições. Perguntas livres usam o cérebro e as opções de voz selecionados nas configurações do Jarvis.
+
+O serviço de microfone é iniciado pelo AURA visível e libera a captura ao bloquear a tela. Seu funcionamento depende das permissões, da disponibilidade do microfone e do gerenciamento de bateria do Android. Os testes com áudio de síntese foram realizados fora do telefone. Bateria, sensibilidade com vozes reais, latência e aparência final precisam de teste no Galaxy.
+
+## 1.34.1
+Correção: a chamada falada (“E aí, Jarvis”, “Jarvis”, “ei Jarvis”) é removida do começo da transcrição antes de interpretar o pedido, então “E aí, Jarvis, abre o WhatsApp” abre o app direto e “E aí, Jarvis” sozinho mantém a esfera aguardando. “Cancelar” (e “deixa pra lá”, “esquece”) fecha a esfera mesmo com a chamada no começo. Testado em Java puro (tests/VoiceCommandTest.java). Não compilado como APK neste ambiente e não testado no Galaxy.

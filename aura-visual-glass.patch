@@ -1,0 +1,382 @@
+--- a/src/com/aurora/launcher/LiquidSurface.java	2026-12-10 00:09:56.000000000 +0000
++++ b/src/com/aurora/launcher/LiquidSurface.java	2026-12-10 00:23:35.241974178 +0000
+@@ -1,6 +1,7 @@
+ package com.aurora.launcher;
+ 
+ import android.app.Activity;
++import android.app.ActivityManager;
+ import android.content.Context;
+ import android.content.ContextWrapper;
+ import android.content.SharedPreferences;
+@@ -47,8 +48,13 @@
+     private final Matrix lastPose = new Matrix(), lightMatrix = new Matrix();
+     private GlassMotion motion;
+     private final boolean directional;
+-    private float lightShift,touchShift;
++    private float lightShift,touchShift,specularTouch,touchLocalX,touchLocalY;
+     private final Veil veil=new Veil(),scrim=new Veil();
++    /** Nível adaptativo de qualidade (GlassTuning): 1..4. */
++    private final int tuneLevel;
++    private final float tuneBand;
++    /** Especular reativo ao toque (aumento de brilho quando o dedo está sobre o vidro). */
++    private final float touchBoost;
+ 
+     /** Gradiente radial elíptico em cache: centro quase limpo, borda com mais corpo. */
+     private static final class Veil {
+@@ -61,7 +67,7 @@
+             this.rgb=rgb;this.center=center;this.edge=edge;w=box.width();h=box.height();
+             float r=Math.max(1f,Math.max(w,h)*.5f);
+             shader=new RadialGradient(box.centerX(),box.centerY(),r,
+-                    new int[]{(center<<24)|rgb,(center<<24)|rgb,(edge<<24)|rgb},new float[]{0f,.42f,1f},Shader.TileMode.CLAMP);
++                    new int[]{(Math.max(0,Math.min(255,center))<<24)|rgb,(Math.max(0,Math.min(255,center))<<24)|rgb,(Math.max(0,Math.min(255,edge))<<24)|rgb},new float[]{0f,.42f,1f},Shader.TileMode.CLAMP);
+             fit.setScale(w/(2f*r),h/(2f*r),box.centerX(),box.centerY());
+             shader.setLocalMatrix(fit);
+             return shader;
+@@ -122,21 +128,36 @@
+         SharedPreferences prefs=context.getSharedPreferences("aurora",0);
+         mode=flag(prefs,draft,"reduceTransparency",false)?GlassAppearance.OPAQUE:choose(prefs,draft,"glassMode",0,0,3);
+         quality=choose(prefs,draft,"liquidQuality",4,0,4);
++        // Nível adaptativo: classe do dispositivo (RAM) respeitando o teto do usuário,
++        // com degradação em economia de energia. Nunca desliga o vidro no nível mínimo.
++        ActivityManager activityManager=context.getSystemService(ActivityManager.class);
++        float totalRamGb=4f;
++        if(activityManager!=null){
++            ActivityManager.MemoryInfo memory=new ActivityManager.MemoryInfo();
++            activityManager.getMemoryInfo(memory);
++            totalRamGb=memory.totalMem/(1024f*1024f*1024f);
++        }
++        tuneLevel=GlassTuning.adjust(GlassTuning.forDevice(totalRamGb,quality),GlassAppearance.lowPower(context),false);
+         float chosenBlur=choose(prefs,draft,"liquidBlur",4,0,16);
+         blur=profile==2?Math.max(chosenBlur,8):profile==3||profile==4?Math.max(chosenBlur,6):profile==1?Math.min(chosenBlur,5):chosenBlur;
++        blur=GlassTuning.blurFor(blur,tuneLevel);
+         height=choose(prefs,draft,"liquidHeight",16,2,30);
+-        amount=choose(prefs,draft,"liquidRefraction",30,0,40);
++        amount=GlassTuning.refractionFor(choose(prefs,draft,"liquidRefraction",30,0,40),tuneLevel);
+         adaptive=flag(prefs,draft,"glassAdaptive",true);
+         lumen=flag(prefs,draft,"lumenOptics",true);
+         photon=flag(prefs,draft,"photonOptics",true);
+         fresnel=choose(prefs,draft,"photonFresnel",45,0,100)/100f;
+         progressive=choose(prefs,draft,"photonProgressive",70,0,100)/100f;
+         vibrancy=profile == GlassKit.LIBRARY ? 1f : choose(prefs,draft,"glassVibrancy",145,70,190)/100f;
+-        chroma=choose(prefs,draft,"glassChroma",8,0,20)/100f;
++        chroma=GlassTuning.chromaFor(choose(prefs,draft,"glassChroma",8,0,20)/100f,tuneLevel);
++        tuneBand=GlassTuning.bandFor(height,tuneLevel);
+         directional = !flag(prefs,draft,"reduceMotion",false)
+                 && android.animation.ValueAnimator.areAnimatorsEnabled() && !GlassAppearance.lowPower(context);
+         reflection=choose(prefs,draft,"glassReflection",65,0,100);
+         angle=choose(prefs,draft,"glassLightAngle",135,0,360);
++        // Reflexo especular aumenta enquanto o dedo pressiona o vidro (feedback reativo),
++        // com intensidade menor nos perfis leves (dock) e maior nos de controle/menu.
++        touchBoost=profile==GlassKit.LIBRARY?0f:profile==1?.10f:profile==2||profile==4?.22f:.16f;
+         wallpaperDim=StyleValues.value(prefs,"wallpaperDim",0,0,60);
+         float corner=mode==GlassAppearance.FROST?Math.min(radiusDp,26):mode==GlassAppearance.HUD?Math.min(radiusDp,12):radiusDp;
+         radius=density*corner;tint=profile == GlassKit.LIBRARY ? color : GlassAppearance.tone(mode,color);this.strength=Math.max(0,Math.min(100,strength));
+@@ -197,24 +218,39 @@
+         rim(canvas,corner);
+     }
+ 
+-    /** Brilho de vidro, brilho interno e borda fina com a luz concentrada de um lado. */
++    /** Brilho de vidro, brilho interno e borda fina com a luz concentrada de um lado.
++     * Sob o dedo, um especular radial cresce no ponto de contato e reforça a borda. */
+     private void rim(Canvas canvas,float corner){
+-        if(suppressRim||reflection<=0||edge==null)return;
+-        float amountRim=reflection/100f;
+-        highlight.setStyle(Paint.Style.FILL);highlight.setShader(sheen);
+-        highlight.setAlpha(Math.round(alpha*amountRim));
+-        canvas.drawRoundRect(box,corner,corner,highlight);
+-        border.set(box);border.inset(1.6f*density,1.6f*density);
+-        if(!border.isEmpty()){
+-            highlight.setShader(edge);highlight.setStyle(Paint.Style.STROKE);highlight.setStrokeWidth(1.6f*density);
+-            highlight.setAlpha(Math.round(alpha*amountRim*.26f));
+-            canvas.drawRoundRect(border,Math.max(0,corner-1.6f*density),Math.max(0,corner-1.6f*density),highlight);
+-        }
+-        highlight.setStyle(Paint.Style.STROKE);
+-        highlight.setStrokeWidth(Math.max(1,.9f*density));highlight.setShader(edge);
+-        highlight.setAlpha(Math.round(alpha*amountRim*(mode==GlassAppearance.FROST?.6f:1f)));
+-        border.set(box);border.inset(.55f*density,.55f*density);
+-        if(!border.isEmpty())canvas.drawRoundRect(border,Math.max(0,corner-.55f*density),Math.max(0,corner-.55f*density),highlight);
++        if(suppressRim||(reflection<=0&&!(specularTouch>.02f&&touchBoost>0))||edge==null)return;
++        float amountRim=reflection<=0?0f:Math.min(1f,reflection/100f*(1f+specularTouch*touchBoost));
++        if(amountRim>0){
++            highlight.setStyle(Paint.Style.FILL);highlight.setShader(sheen);
++            highlight.setAlpha(Math.round(alpha*amountRim));
++            canvas.drawRoundRect(box,corner,corner,highlight);
++            border.set(box);border.inset(1.6f*density,1.6f*density);
++            if(!border.isEmpty()){
++                highlight.setShader(edge);highlight.setStyle(Paint.Style.STROKE);highlight.setStrokeWidth(1.6f*density);
++                highlight.setAlpha(Math.round(alpha*amountRim*.26f));
++                canvas.drawRoundRect(border,Math.max(0,corner-1.6f*density),Math.max(0,corner-1.6f*density),highlight);
++            }
++            highlight.setStyle(Paint.Style.STROKE);
++            highlight.setStrokeWidth(Math.max(1,.9f*density));highlight.setShader(edge);
++            highlight.setAlpha(Math.round(alpha*amountRim*(mode==GlassAppearance.FROST?.6f:1f)));
++            border.set(box);border.inset(.55f*density,.55f*density);
++            if(!border.isEmpty())canvas.drawRoundRect(border,Math.max(0,corner-.55f*density),Math.max(0,corner-.55f*density),highlight);
++        }
++        if(specularTouch>.02f&&touchBoost>0){
++            // Especular radial no ponto de contato: luz quente e curta, como vidro polido
++            // comprimido pelo dedo. O raio acompanha o tamanho da superfície.
++            float radius=Math.max(box.width(),box.height())*.55f;
++            highlight.setShader(new RadialGradient(touchLocalX,touchLocalY,radius,
++                    new int[]{(Math.round(120*specularTouch)<<24)|0xfff6fbff,
++                            (Math.round(46*specularTouch)<<24)|0xffcfe8ff,0},
++                    new float[]{0f,.55f,1f},Shader.TileMode.CLAMP));
++            highlight.setStyle(Paint.Style.FILL);
++            highlight.setAlpha(alpha);
++            canvas.drawRoundRect(box,corner,corner,highlight);
++        }
+     }
+ 
+     /** Relative transforms also change when a scrolling ancestor reuses the child's display list. */
+@@ -261,10 +297,19 @@
+         float follow = motion != null && motion.touching ? .5f : .2f;
+         float nextTouch = touchShift + (touchTarget - touchShift) * follow;
+         if (Math.abs(touchTarget - nextTouch) < .15f) nextTouch = touchTarget;
++        // Especular reativo: brilho cresce devagar sob o dedo e decai rápido ao soltar.
++        boolean overGlass = directional && reflection > 0 && touchBoost > 0 && motion != null
++                && motion.touching && box.contains(sample[0], sample[1]);
++        float specTarget = overGlass ? 1f : 0f;
++        if (overGlass) { touchLocalX = sample[0]; touchLocalY = sample[1]; }
++        float nextSpecular = specularTouch + (specTarget - specularTouch) * (specTarget > specularTouch ? .18f : .30f);
++        if (Math.abs(specTarget - nextSpecular) < .02f) nextSpecular = specTarget;
+         float shift = positional + nextTouch;
+-        if (lastPose.equals(relative) && Math.abs(shift-lightShift) < .05f && nextTouch == touchShift) return false;
++        if (lastPose.equals(relative) && Math.abs(shift-lightShift) < .05f && nextTouch == touchShift
++                && Math.abs(nextSpecular-specularTouch) < .02f) return false;
+         lastPose.set(relative);
+         touchShift = nextTouch;
++        specularTouch = nextSpecular;
+         lightShift = shift;
+         return true;
+     }
+@@ -294,7 +339,7 @@
+         if(current==null||current.isRecycled()){synthetic(canvas);return;}
+ 
+         boolean optical=Build.VERSION.SDK_INT>=33&&canvas.isHardwareAccelerated()&&!shaderFailed
+-                &&mode!=GlassAppearance.FROST&&quality>=2&&!GlassAppearance.lowPower(context);
++                &&mode!=GlassAppearance.FROST&&tuneLevel>=2&&!GlassAppearance.lowPower(context);
+         boolean frost=blur>0&&(!optical||mode==GlassAppearance.FROST||blur>=7);
+         if(current!=bitmap||lens==null||textureFrosted!=frost){
+             bitmap=current;textureFrosted=frost;
+@@ -308,6 +353,12 @@
+         mapping.postTranslate(src.left,src.top);
+         mapping.postConcat(backdrop.getImageMatrix());
+         mapping.postConcat(relative);
++        // Distorção óptica leve (fallback sem RuntimeShader): a amostra do papel de parede
++        // encolhe em direção ao centro, simulando a compressão da lente na faixa de borda.
++        if(!optical&&amount>0){
++            float shrink=1f-Math.min(.045f,amount*.0011f);
++            mapping.postScale(shrink,shrink,box.centerX(),box.centerY());
++        }
+         lens.setLocalMatrix(mapping);
+         float corner=corner();
+         float luma=0f;
+@@ -328,8 +379,8 @@
+         if(optical){
+             try{
+                 if(refraction==null)refraction=LensApi.create();
+-                LensApi.update(refraction,lens,box,corner,Math.min(height*density,Math.min(box.width(),box.height())*.3f),
+-                        amount*density,frost?0:blur*density,quality,vibrancy,chroma,photon?fresnel:0,photon?progressive:0,angle-lightShift,reflection/100f,lumen&&quality>=3?1f:0f);
++                LensApi.update(refraction,lens,box,corner,Math.min(tuneBand*density,Math.min(box.width(),box.height())*.3f),
++                        amount*density,frost?0:blur*density,tuneLevel,vibrancy,chroma,photon?fresnel:0,photon?progressive:0,angle-lightShift,Math.min(1f,reflection/100f*(1f+specularTouch*touchBoost)),lumen&&tuneLevel>=3?1f:0f);
+                 paint.setShader(refraction);
+             }catch(RuntimeException unavailable){shaderFailed=true;paint.setShader(lens);host.postInvalidate();}
+         }
+@@ -352,14 +403,16 @@
+         }
+         shade=Math.min(210,shade);dark=Math.min(170,dark);
+         if(mode==GlassAppearance.FROST)shade=Math.max(90,shade);
+-        float clearVeil=profile==2?.78f:profile==0?.62f:profile==GlassKit.LIBRARY?.38f:.45f;
++        // Transparência dinâmica ao toque: o véu central afina sob o dedo (o vidro
++        // "cede" e revela o papel de parede), enquanto a borda mantém corpo e legibilidade.
++        float press=1f+specularTouch*.30f*Math.min(1f,touchBoost/.22f);
++        float clearVeil=(profile==2?.78f:profile==0?.62f:profile==GlassKit.LIBRARY?.38f:.45f)*press;
+         int edgeVeil=Math.round(shade*alpha/255f);
+         paint.setColor(Color.WHITE);
+         paint.setShader(veil.get(box,adjustedTint&0xffffff,Math.round(edgeVeil*clearVeil),edgeVeil));
+         canvas.drawRoundRect(box,corner,corner,paint);
+         dark=Math.round(dark+(255-dark)*wallpaperDim/100f);
+-        float clearScrim=profile==2?.85f:profile==GlassKit.LIBRARY?.5f:.58f;
+-        int edgeScrim=Math.round(dark*alpha/255f);
++        float clearScrim=(profile==2?.85f:profile==GlassKit.LIBRARY?.5f:.58f)*press;        int edgeScrim=Math.round(dark*alpha/255f);
+         paint.setShader(scrim.get(box,profile==GlassKit.LIBRARY?0:0x0b111c,Math.round(edgeScrim*clearScrim),edgeScrim));
+         canvas.drawRoundRect(box,corner,corner,paint);
+         paint.setShader(null);
+--- a/src/com/aurora/launcher/GlassTuning.java	2026-12-09 23:14:39.136936000 +0000
++++ b/src/com/aurora/launcher/GlassTuning.java	2026-12-10 00:19:50.637798886 +0000
+@@ -0,0 +1,75 @@
++package com.aurora.launcher;
++
++/** Níveis adaptativos de qualidade do vidro, calculados por classe de dispositivo.
++ * Lógica pura, sem dependência do Android, para rodar nos testes locais.
++ * Alvo de referência: Galaxy A15 4G com 4 GB de RAM (classe média).
++ * Nível resultante: 0 = mínimo, 1 = leve, 2 = médio, 3 = alto, 4 = máximo. */
++final class GlassTuning {
++    private GlassTuning(){}
++
++    /** Limiar de RAM total (GB) acima do qual o nível máximo é liberado. */
++    static final float MID_RAM_GB = 6f;
++
++    /** Perdas aplicadas quando algo força o nível para baixo. Índice = nível final. */
++    private static final float[] LEVEL_LOSS = {1f, .62f, .38f, .18f, 0f};
++
++    static String levelName(int level){
++        switch (level){
++            case 0: return "Mínimo";
++            case 1: return "Leve";
++            case 2: return "Médio";
++            case 3: return "Alto";
++            case 4: return "Máximo";
++            default: return "Alto";
++        }
++    }
++
++    /** Classe-base: aparelhos de 4 GB (Galaxy A15 4G) ficam no nível alto;
++     * 6 GB ou mais desbloqueiam o máximo. RAM de até 3 GB cai para o nível leve. */
++    static int forDevice(float totalRamGb, float maxLevel){
++        float cap = Math.max(0f, Math.min(4f, maxLevel));
++        if (totalRamGb <= 2f) return (int) Math.min(1f, cap);
++        if (totalRamGb <= 3f) return (int) Math.min(2f, cap);
++        if (totalRamGb < MID_RAM_GB) return (int) Math.min(3f, cap);
++        return (int) Math.min(4f, cap);
++    }
++
++    /** Ajuste dinâmico por carga: economia de energia e estabilidade térmica
++     * reduzem o nível, mas nunca abaixo de 1 enquanto o vidro está ativo,
++     * para não desligar a refração por completo em fones intermediários. */
++    static int adjust(int level, boolean powerSave, boolean thermalStress){
++        int tuned = level;
++        if (powerSave) tuned -= 2;
++        if (thermalStress) tuned -= 1;
++        return Math.max(1, Math.min(4, tuned));
++    }
++
++    /** Fator de perda proporcional ao nível (usado para escalar blur/refração). */
++    static float loss(int level){
++        return LEVEL_LOSS[Math.max(0, Math.min(4, level))];
++    }
++
++    /** Blur efetivo em dp: preserva o mínimo perceptível de difusão nos níveis baixos. */
++    static float blurFor(float userBlurDp, int level){
++        float floor = level >= 3 ? 4f : 2f;
++        float scaled = userBlurDp * (1f - loss(level) * .75f);
++        return Math.max(userBlurDp > 0 ? floor : 0f, Math.min(16f, scaled));
++    }
++
++    /** Refração efetiva: nunca zera quando o usuário pediu refração, mesmo no nível 1. */
++    static float refractionFor(float userRefraction, int level){
++        float floor = userRefraction > 0 ? 6f : 0f;
++        return Math.max(floor, userRefraction * (1f - loss(level) * .5f));
++    }
++
++    /** Dispersão cromática só compensa o custo nos níveis altos (exigem quality>=3). */
++    static float chromaFor(float userChroma, int level){
++        return level >= 3 ? userChroma : 0f;
++    }
++
++    /** Espessura da faixa de borda (band) que recebe a distorção óptica. */
++    static float bandFor(float userHeightDp, int level){
++        float scaled = userHeightDp * (1f - loss(level) * .55f);
++        return Math.max(2f, Math.min(30f, scaled));
++    }
++}
+--- a/tests/run-smart-tests.sh	2026-12-10 00:09:56.000000000 +0000
++++ b/tests/run-smart-tests.sh	2026-12-10 00:23:59.359992206 +0000
+@@ -6,8 +6,8 @@
+ if command -v javac >/dev/null; then compiler=(javac); else compiler=(java -m jdk.compiler/com.sun.tools.javac.Main); fi
+ src="$project/src/com/aurora/launcher"
+ "${compiler[@]}" -source 8 -target 8 -encoding UTF-8 -d "$classes" \
+- "$src"/{JarvisLocalBrain,JarvisStudyData,JarvisStudyMore,JarvisLearningCatalog,JarvisDeviceIntent,JarvisResearchIntent,JarvisSpokenMath,JarvisDialogue,JarvisAnswer,JarvisStudyProfile,JarvisPassage,PortalPhysics,FlowMath,SpectrumRoles,SpotlightMath,WorkspacePacking,CornerCurve,OpticsMath,JarvisQwenModel,VoiceCommandText,BatteryState,StackMath}.java \
+- "$project/tests/SpectrumTest.java" "$project/tests/FlowMathTest.java" "$project/tests/OpticsMathTest.java" "$project/tests/WorkspacePackingTest.java" "$project/tests/CornerCurveTest.java" "$project/tests/PortalPhysicsTest.java" "$project/tests/JarvisProfileTest.java" "$project/tests/JarvisSimulation.java" "$project/tests/JarvisDialogueTest.java" "$project/tests/JarvisSmartTest.java" "$project/tests/JarvisLocalBrainTest.java" "$project/tests/JarvisQwenModelTest.java" "$project/tests/VoiceCommandTest.java" "$project/tests/WidgetLogicTest.java"
++ "$src"/{JarvisLocalBrain,JarvisStudyData,JarvisStudyMore,JarvisLearningCatalog,JarvisDeviceIntent,JarvisResearchIntent,JarvisSpokenMath,JarvisDialogue,JarvisAnswer,JarvisStudyProfile,JarvisPassage,PortalPhysics,FlowMath,SpectrumRoles,SpotlightMath,WorkspacePacking,CornerCurve,OpticsMath,GlassTuning,JarvisQwenModel,VoiceCommandText,BatteryState,StackMath}.java \
++ "$project/tests/SpectrumTest.java" "$project/tests/FlowMathTest.java" "$project/tests/OpticsMathTest.java" "$project/tests/GlassTuningTest.java" "$project/tests/WorkspacePackingTest.java" "$project/tests/CornerCurveTest.java" "$project/tests/PortalPhysicsTest.java" "$project/tests/JarvisProfileTest.java" "$project/tests/JarvisSimulation.java" "$project/tests/JarvisDialogueTest.java" "$project/tests/JarvisSmartTest.java" "$project/tests/JarvisLocalBrainTest.java" "$project/tests/JarvisQwenModelTest.java" "$project/tests/VoiceCommandTest.java" "$project/tests/WidgetLogicTest.java"
+ java -cp "$classes" com.aurora.launcher.JarvisLocalBrainTest
+ java -cp "$classes" com.aurora.launcher.JarvisSmartTest
+ java -cp "$classes" com.aurora.launcher.JarvisDialogueTest
+@@ -20,6 +20,8 @@
+ 
+ java -cp "$classes" com.aurora.launcher.OpticsMathTest
+ 
++java -cp "$classes" com.aurora.launcher.GlassTuningTest
++
+ java -cp "$classes" com.aurora.launcher.FlowMathTest
+ 
+ java -cp "$classes" com.aurora.launcher.SpectrumTest
+--- a/tests/GlassTuningTest.java	2026-12-09 23:14:39.136936000 +0000
++++ b/tests/GlassTuningTest.java	2026-12-10 00:22:39.055930919 +0000
+@@ -0,0 +1,75 @@
++package com.aurora.launcher;
++
++/** Testes locais dos níveis adaptativos de qualidade do vidro (GlassTuning).
++ * Roda sem Android: java -cp classes com.aurora.launcher.GlassTuningTest */
++public final class GlassTuningTest {
++    private static int checks;
++    private static void check(boolean valid){
++        if(!valid)throw new AssertionError("glass tuning "+(checks+1));
++        checks++;
++    }
++    public static void main(String[] args){
++        // Nomes cobrem todos os níveis e valores fora de faixa.
++        for(int level=0;level<=4;level++)check(!GlassTuning.levelName(level).isEmpty());
++        check(GlassTuning.levelName(9).equals("Alto"));
++
++        // Classe de dispositivo: A15 4G (totalMem ~3.6-4 GB) deve ficar no nível 3 (alto).
++        check(GlassTuning.forDevice(3.6f,4)==3);
++        check(GlassTuning.forDevice(4f,4)==3);
++        // Teto do usuário é respeitado: qualidade 2 nunca passa de 2.
++        check(GlassTuning.forDevice(8f,2)==2);
++        check(GlassTuning.forDevice(3.6f,1)==1);
++        // RAM baixa cai para níveis leves.
++        check(GlassTuning.forDevice(2f,4)==1);
++        check(GlassTuning.forDevice(3f,4)==2);
++        // 6 GB ou mais liberam o nível máximo.
++        check(GlassTuning.forDevice(6f,4)==4);
++        check(GlassTuning.forDevice(12f,4)==4);
++        // Cap de nível inválido é sanitizado.
++        check(GlassTuning.forDevice(8f,99)==4);
++        check(GlassTuning.forDevice(8f,-3)==0);
++
++        // Ajuste dinâmico: economia de energia reduz, nunca abaixo de 1.
++        check(GlassTuning.adjust(4,true,false)==2);
++        check(GlassTuning.adjust(1,true,false)==1);
++        check(GlassTuning.adjust(4,false,true)==3);
++        check(GlassTuning.adjust(2,true,true)==1);
++        check(GlassTuning.adjust(0,false,false)==1);
++
++        // Perda é monotônica: níveis maiores perdem menos.
++        for(int level=0;level<4;level++)check(GlassTuning.loss(level)>=GlassTuning.loss(level+1));
++        check(GlassTuning.loss(0)==1f&&GlassTuning.loss(4)==0f);
++
++        // Blur: com nível alto e blur zero continua zero; com blur pedido, nunca abaixo do piso.
++        check(GlassTuning.blurFor(0f,3)==0f);
++        check(GlassTuning.blurFor(0f,1)==0f);
++        check(GlassTuning.blurFor(16f,1)>=2f);
++        check(GlassTuning.blurFor(16f,4)==16f);
++        check(GlassTuning.blurFor(16f,1)<=GlassTuning.blurFor(16f,3));
++
++        // Refração: piso não-zero quando o usuário pediu refração; zero continua zero.
++        check(GlassTuning.refractionFor(0f,1)==0f);
++        check(GlassTuning.refractionFor(40f,1)>=6f);
++        check(GlassTuning.refractionFor(40f,4)==40f);
++        check(GlassTuning.refractionFor(30f,1)<=GlassTuning.refractionFor(30f,3));
++
++        // Dispersão cromática só nos níveis altos (exige quality>=3 no LensApi).
++        check(GlassTuning.chromaFor(.2f,3)==.2f);
++        check(GlassTuning.chromaFor(.2f,2)==0f);
++
++        // Banda de borda: dentro dos limites do slider (2..30 dp).
++        check(GlassTuning.bandFor(2f,1)>=2f);
++        check(GlassTuning.bandFor(30f,1)<=30f);
++        check(GlassTuning.bandFor(16f,4)==16f);
++
++        // Percurso A15 4G em economia de energia: nível 3 -> 1, refração e blur
++        // continuam ativos (vidro não desliga), dispersão desligada.
++        int level=GlassTuning.adjust(GlassTuning.forDevice(3.6f,4),true,false);
++        check(level==1);
++        check(GlassTuning.refractionFor(30f,level)>0f);
++        check(GlassTuning.blurFor(8f,level)>=2f);
++        check(GlassTuning.chromaFor(.08f,level)==0f);
++
++        System.out.println(checks+" verificações de qualidade adaptativa do vidro aprovadas.");
++    }
++}

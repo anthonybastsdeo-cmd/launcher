@@ -1,0 +1,66 @@
+plugins {
+    id 'com.android.application' version '8.8.2'
+}
+
+def signingStore = providers.environmentVariable('AURORA_TEST_KEYSTORE')
+        .map { file(it) }
+        .getOrElse(file('.aurora/aurora-testing.p12'))
+def signingPassword = providers.environmentVariable('AURORA_TEST_KEY_PASSWORD')
+        .getOrElse('aurora-test-only')
+
+android {
+    namespace 'com.aurora.launcher'
+    compileSdk 35
+    buildToolsVersion '35.0.0'
+
+    defaultConfig {
+        applicationId providers.environmentVariable('AURORA_TEST_APP_ID').getOrElse('com.aurora.launcher.biblioteca')
+        minSdk 26
+        targetSdk 35
+        versionCode 54
+        versionName '1.42.0'
+    }
+
+    sourceSets {
+        main {
+            manifest.srcFile 'AndroidManifest.xml'
+            java.srcDirs = ['src']
+            res.srcDirs = ['res']
+            assets.srcDirs = ['assets']
+            jniLibs.srcDirs = ['native-libs']
+        }
+    }
+
+    packaging {
+        jniLibs { useLegacyPackaging = true; keepDebugSymbols += ["**/*.so"] }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+
+    signingConfigs {
+        auroraTest {
+            storeFile signingStore
+            storeType 'PKCS12'
+            storePassword signingPassword
+            keyAlias 'aurora-test'
+            keyPassword signingPassword
+            enableV2Signing true
+            enableV3Signing true
+        }
+    }
+
+    buildTypes {
+        debug {
+            signingConfig signingConfigs.auroraTest
+        }
+        release {
+            signingConfig signingConfigs.auroraTest
+            minifyEnabled false
+        }
+    }
+}
+
+dependencies { implementation fileTree(dir: 'libs', include: ['*.jar']) }

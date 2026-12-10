@@ -1,0 +1,11 @@
+AURA OS 1.34 - Voz local
+microWakeWord Android JNI (ARM64) from Home Assistant Companion 2026.11.1:
+https://github.com/home-assistant/android/tree/2026.11.1/microwakeword
+Native engine includes TensorFlow Lite Micro. Upstream Android project Apache License 2.0.
+"Hey Jarvis" v2, Kevin Ahrendt, Apache License 2.0:
+https://github.com/esphome/micro-wake-word-models/tree/main/models/v2
+Vosk API Android 0.3.75, Alpha Cephei, Apache License 2.0: https://github.com/alphacep/vosk-api
+Vosk Portuguese small 0.3, optional data installed from the Alpha Cephei model catalog: https://alphacephei.com/vosk/models
+JNA Android 5.18.1, https://github.com/java-native-access/jna, used under the Apache License 2.0 option.
+The AURA Brazilian Portuguese acoustic templates are calculated from synthetic eSpeak NG speech.
+No user recordings were included in the APK.

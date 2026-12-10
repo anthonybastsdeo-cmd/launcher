@@ -1,15 +1,17 @@
 # AURA OS 1.42.0 — Final Visual
 
-Repositório público do launcher Android AURA OS, com Liquid Glass e Jarvis.
+Launcher Android com interface Liquid Glass, widgets e assistente Jarvis.
 
-**Estado:** código-fonte ainda não importado. A publicação de código aberto sob Apache-2.0 para o código próprio está preparada no pacote de importação, com preservação das licenças de terceiros. Confirme os direitos de redistribuição antes de enviar o pacote.
+## Código aberto e contribuições
 
-## Importação e APK de teste
+O código original do projeto sobre o qual seus titulares têm direitos é disponibilizado sob Apache-2.0. Você pode estudar, modificar, redistribuir e contribuir por fork e pull request, respeitando a licença. Componentes de terceiros mantêm suas próprias licenças e atribuições; consulte `assets/licenses/`, `assets/jarvis-voice/licenses/` e `third-party/`. A inclusão dessas notas não substitui a conferência de direitos de redistribuição de cada componente ou recurso gráfico. Não publique credenciais ou chaves.
 
-1. Envie `AURA-OS-1.42.0-OpenSource.zip` à raiz da branch main pelo menu Add file > Upload files.
-2. Em Actions, selecione `Importar AURA OS e compilar APK de teste` e execute Run workflow. O workflow confere o SHA-256, importa o código, registra o commit e tenta compilar o APK.
-3. Se o build for bem-sucedido, baixe o artefato AURA-OS-1.42.0-Teste na execução. O APK é assinado com chave de teste, não com uma chave de distribuição permanente. O workflow Compilar APK permite novos builds.
+## APK e compilação
 
-Testes JVM locais: 46 testes do cérebro local e 49 smart passaram; a simulação de conversas registrou falhas. Compilação Android e testes em aparelho ainda pendentes. Não existe APK desta revisão publicado neste repositório até o momento.
+Requisitos: JDK 17, Android SDK 35, build-tools 35.0.0; APK com bibliotecas ARM64 e minSdk 26. Execute `bash tests/run-smart-tests.sh` e `bash build-apk.sh` com `ANDROID_SDK_ROOT` configurado. O workflow `.github/workflows/build-apk.yml` permite compilar no GitHub Actions e baixar o artefato Aurora-Launcher-APK.
 
-Contribuições por fork e pull request após a importação. Não envie chaves, tokens ou dados pessoais.
+O APK gerado é de teste, com assinatura local; sem chave persistente, compilações diferentes podem exigir desinstalação da anterior, com risco de perda de dados. Faça backup antes. APK desta revisão ainda não compilado nem testado em aparelho.
+
+## Estado dos testes
+
+Testes JVM executados: 46 testes do cérebro local e 49 testes smart passaram, além de verificações de animação, vidro e widgets. A simulação de conversa registrou 1/14 no modo busca padrão, 7/14 no modo busca factual e 14/14 no modo resposta direta; precisa de revisão. Compilação Android e testes em aparelho permanecem pendentes.

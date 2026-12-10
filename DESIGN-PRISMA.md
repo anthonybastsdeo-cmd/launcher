@@ -1,0 +1,3 @@
+# AURA OS 1.33.0 Prisma
+Original visual implementation in native Java. References reviewed via public GitHub descriptions: sPROFFEs/vitreo-launcher (MIT, menu organization); McCal-Codes/folio (customization sheets); B0redDev/glass-launcher (MIT, lightweight Java glass components); nihmadev/ZFL-Launcher (settings grouping); faizhussain7/UItrends (modal backdrop and blur preferences); saratlse/LiquidGlassAndroid (elastic press and refraction concepts). No third-party source or proprietary assets copied.
+Shared translucent material, rounded action rows, settings grouping, larger lock preview, coherent switches, and optional Android system window blur. The existing layout, Jarvis and security behavior are retained.
