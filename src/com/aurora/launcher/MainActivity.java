@@ -835,10 +835,13 @@ public final class MainActivity extends Activity {
             action(searchTarget,v->navigate(Screen.SEARCH));
             searchTarget.setOnLongClickListener(v->{homeMenu(v);return true;});
             bottom.addView(searchTarget,new LinearLayout.LayoutParams(-2,dp(48)));
+            LinearLayout.LayoutParams jarvisSize=new LinearLayout.LayoutParams(-2,dp(48));
+            jarvisSize.setMarginStart(dp(8));
+            bottom.addView(homeJarvisPill(),jarvisSize);
         }else bottom.addView(searchPill,new LinearLayout.LayoutParams(0,dp(36),2.5f));
         if(!minimalBar){
-            bottom.addView(homeAction("apps","Biblioteca",v->navigate(Screen.APPS)),new LinearLayout.LayoutParams(0,dp(44),1));
             bottom.addView(homeAction("robot","Jarvis",v->openJarvis()),new LinearLayout.LayoutParams(0,dp(44),1));
+            bottom.addView(homeAction("apps","Biblioteca",v->navigate(Screen.APPS)),new LinearLayout.LayoutParams(0,dp(44),1));
         }
         View indicator=Notifications.homeIndicator(this,()->navigate(Screen.NOTICES));
         LinearLayout.LayoutParams indicatorSize=lineSize(-2,-2);indicatorSize.gravity=Gravity.CENTER_HORIZONTAL;
@@ -877,7 +880,32 @@ public final class MainActivity extends Activity {
         return root;
     }
 
-    /** Atalhos que saíram da barra inferior: segure a pílula Pesquisar. */
+    /** Direct Jarvis shortcut, visually paired with the minimal Search pill. */
+    private View homeJarvisPill(){
+        FrameLayout target=new FrameLayout(this);
+        target.setContentDescription("Abrir Jarvis");
+        LinearLayout pill=horizontal();
+        pill.setGravity(Gravity.CENTER);
+        pill.setPadding(dp(10),0,dp(12),0);
+        pill.setBackground(new DockGlass(this,preferences.getInt("dockStyle",0)==1,wallpaper,preferences.getBoolean("dockDynamic",false)));
+        pill.setDuplicateParentStateEnabled(true);
+        pill.setForeground(new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(0x32ffffff),null,
+                AuraPalette.solid(this,android.graphics.Color.WHITE,22)));
+        TextView label=text("Jarvis",14,INK,"sans-serif-medium");
+        label.setGravity(Gravity.CENTER);
+        label.setSingleLine(true);
+        label.setBackground(null);
+        label.setPadding(dp(4),0,0,0);
+        pill.addView(new Glyph(this,"robot",INK),lineSize(24,24));
+        pill.addView(label,lineSize(-2,-1));
+        pill.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        target.addView(pill,new FrameLayout.LayoutParams(-2,dp(34),Gravity.CENTER));
+        action(target,v->openJarvis());
+        return target;
+    }
+
+    /** Atalhos adicionais da barra inferior: segure a pílula Pesquisar. */
     private void homeMenu(View anchor) {
         android.widget.PopupMenu menu = new android.widget.PopupMenu(this, anchor);
         menu.getMenu().add("Biblioteca de apps").setOnMenuItemClickListener(item -> { navigate(Screen.APPS); return true; });

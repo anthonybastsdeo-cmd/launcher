@@ -1,4 +1,6 @@
-# AURA OS 1.42.2 — Jarvis Cloud
+# AURA OS 1.42.3 — Jarvis Shortcut
+
+A versão 1.42.3 adiciona a cápsula Jarvis ao lado de Pesquisar acima da dock no modo minimalista. Um toque abre o painel existente; a proteção de tela bloqueada permanece. No modo completo, o atalho Jarvis fica imediatamente após a busca inferior. A configuração de busca no topo continua disponível. Validação visual em aparelho pendente.
 
 Launcher Android com interface Liquid Glass, widgets e assistente Jarvis.
 
