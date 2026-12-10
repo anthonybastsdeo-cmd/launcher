@@ -1,0 +1,41 @@
+name: Compilar APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+    paths:
+      - 'src/**'
+      - 'res/**'
+      - 'assets/**'
+      - 'native-libs/**'
+      - 'libs/**'
+      - 'tests/**'
+      - 'AndroidManifest.xml'
+      - 'build-apk.sh'
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Instalar SDK
+        run: |
+          export ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+      - name: Testar e compilar APK de teste
+        run: |
+          export ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          bash tests/run-smart-tests.sh
+          bash build-apk.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AURA-OS-APK-Teste
+          path: build/*.apk
+          if-no-files-found: error
