@@ -139,8 +139,8 @@ final class LiquidSurface extends Drawable {
         }
         tuneLevel=GlassTuning.adjust(GlassTuning.forDevice(totalRamGb,quality),GlassAppearance.lowPower(context),false);
         float chosenBlur=choose(prefs,draft,"liquidBlur",4,0,16);
-        blur=profile==2?Math.max(chosenBlur,8):profile==3||profile==4?Math.max(chosenBlur,6):profile==1?Math.min(chosenBlur,5):chosenBlur;
-        blur=GlassTuning.blurFor(blur,tuneLevel);
+        float profileBlur=profile==2?Math.max(chosenBlur,8):profile==3||profile==4?Math.max(chosenBlur,6):profile==1?Math.min(chosenBlur,5):chosenBlur;
+        blur=GlassTuning.blurFor(profileBlur,tuneLevel);
         height=choose(prefs,draft,"liquidHeight",16,2,30);
         amount=GlassTuning.refractionFor(choose(prefs,draft,"liquidRefraction",30,0,40),tuneLevel);
         adaptive=flag(prefs,draft,"glassAdaptive",true);
