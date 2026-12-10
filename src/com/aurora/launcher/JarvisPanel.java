@@ -369,7 +369,7 @@ final class JarvisPanel {
         memoryInfo.setVisibility(local ? android.view.View.VISIBLE : android.view.View.GONE);
         memoryInfo.setText(lessons.size() + " memórias ensinadas");
         localActions.setVisibility(local ? android.view.View.VISIBLE : android.view.View.GONE);
-        status.setText(JarvisApi.isQwen(api.provider()) ? "Qwen local · baixe o modelo em Cérebro e converse offline." : online() ? "Pergunte por texto ou voz. Você também pode escolher uma fonte." : OFFLINE_MESSAGE);
+        status.setText(JarvisApi.isQwen(api.provider()) ? name + " · baixe o modelo em Cérebro e converse offline." : online() ? "Pergunte por texto ou voz. Você também pode escolher uma fonte." : OFFLINE_MESSAGE);
         input.setHint("Pergunte ou diga “ativar Wi-Fi”…");
         researchButton.setText("Pesquisar");
     }
@@ -615,12 +615,12 @@ final class JarvisPanel {
         info.setText("Voz Jarvis do Fish Audio. Cada resposta do Jarvis (até cerca de 1.400 caracteres, sem links) é enviada automaticamente ao serviço para gerar o áudio; respostas com chaves ou senhas não são enviadas. Usa o modelo gratuito para desenvolvedores; sem troca automática para um modelo pago. Use com autorização do responsável.");
         form.addView(info);
         Switch withLocal=new Switch(host);
-        withLocal.setText("Usar também com os modelos locais (Qwen)");
+        withLocal.setText("Usar também com os modelos locais");
         withLocal.setChecked(fishWithLocal());
         withLocal.setPadding(0,dp(10),0,dp(6));
         form.addView(withLocal);
         TextView localNote=new TextView(host);
-        localNote.setText("O Qwen continua gerando a resposta no aparelho. Ligado, só o texto da resposta é enviado ao Fish Audio para virar voz. Desligado, ou sem internet, a voz do Android fala.");
+        localNote.setText("O modelo local continua gerando a resposta no aparelho. Ligado, só o texto da resposta é enviado ao Fish Audio para virar voz. Desligado, ou sem internet, a voz do Android fala.");
         localNote.setTextSize(12);
         form.addView(localNote);
         EditText key=new EditText(host);
@@ -712,7 +712,7 @@ final class JarvisPanel {
         form.setPadding(dp(20), dp(4), dp(20), dp(12));
         RadioGroup choices = new RadioGroup(host);
         choices.setOrientation(RadioGroup.VERTICAL);
-        final String[] ids = {JarvisApi.LOCAL, JarvisApi.QWEN, JarvisApi.QWEN_SMALL, JarvisApi.GEMINI, JarvisApi.OPENAI};
+        final String[] ids = {JarvisApi.LOCAL, JarvisApi.QWEN, JarvisApi.QWEN_SMALL, JarvisApi.SMOL, JarvisApi.QWEN3, JarvisApi.GPT_OSS, JarvisApi.QWEN_CLOUD, JarvisApi.GEMINI, JarvisApi.OPENAI};
         final int[] viewIds = new int[ids.length];
         for (int i = 0; i < ids.length; i++) {
             RadioButton item = new RadioButton(host);
@@ -720,6 +720,7 @@ final class JarvisPanel {
             item.setId(viewIds[i]);
             item.setMinHeight(dp(46));
             item.setText(i == 0 ? "Conversa e pesquisa · sem chave" : JarvisApi.isQwen(ids[i]) ? JarvisApi.providerName(ids[i]) + " · local" : JarvisApi.providerName(ids[i])
+                    + (JarvisApi.isCloud(ids[i]) ? " · nuvem / pesos abertos" : "")
                     + (api.configured(ids[i]) ? " · chave salva" : " · chave necessária"));
             choices.addView(item);
         }
@@ -736,6 +737,10 @@ final class JarvisPanel {
         form.addView(notice, new LinearLayout.LayoutParams(-1, -2));
         JarvisModelDownload modelDownload = new JarvisModelDownload(host, JarvisQwenModel.LARGE);
         JarvisModelDownload smallDownload = new JarvisModelDownload(host, JarvisQwenModel.SMALL);
+        JarvisModelDownload smolDownload = new JarvisModelDownload(host, JarvisQwenModel.SMOL);
+        JarvisModelDownload qwen3Download = new JarvisModelDownload(host, JarvisQwenModel.QWEN3);
+        form.addView(smolDownload, new LinearLayout.LayoutParams(-1, -2));
+        form.addView(qwen3Download, new LinearLayout.LayoutParams(-1, -2));
         form.addView(smallDownload, new LinearLayout.LayoutParams(-1, -2));
         form.addView(modelDownload, new LinearLayout.LayoutParams(-1, -2));
         Runnable refresh = () -> {
@@ -745,15 +750,21 @@ final class JarvisPanel {
             field.getText().clear();
             field.setError(null);
             field.setVisibility(offline ? android.view.View.GONE : android.view.View.VISIBLE);
-            field.setHint(api.configured(selected[0]) ? "Nova chave (opcional)" : "Chave da API " + name);
+            field.setHint(api.configured(selected[0]) ? "Nova chave (opcional)" : JarvisApi.isCloud(selected[0]) ? "Token Hugging Face" : "Chave da API " + name);
             smallDownload.setVisibility(JarvisApi.QWEN_SMALL.equals(selected[0]) ? android.view.View.VISIBLE : android.view.View.GONE);
             modelDownload.setVisibility(JarvisApi.QWEN.equals(selected[0]) ? android.view.View.VISIBLE : android.view.View.GONE);
+            smolDownload.setVisibility(JarvisApi.SMOL.equals(selected[0]) ? android.view.View.VISIBLE : android.view.View.GONE);
+            qwen3Download.setVisibility(JarvisApi.QWEN3.equals(selected[0]) ? android.view.View.VISIBLE : android.view.View.GONE);
             if (qwen) {
-                notice.setText("Baixe o modelo Qwen Q4_K_M abaixo. O motor integrado será iniciado ao enviar uma pergunta. Sem chave de API ou Termux.");
-                if (JarvisApi.QWEN_SMALL.equals(selected[0])) smallDownload.refresh();
+                notice.setText("Baixe " + name + " Q4_K_M abaixo. Motor local, sem chave de API ou Termux." + (JarvisApi.SMOL.equals(selected[0]) ? " Modelo experimental, principalmente em inglês." : ""));
+                if (JarvisApi.SMOL.equals(selected[0])) smolDownload.refresh();
+                else if (JarvisApi.QWEN3.equals(selected[0])) qwen3Download.refresh();
+                else if (JarvisApi.QWEN_SMALL.equals(selected[0])) smallDownload.refresh();
                 else modelDownload.refresh();
             }
             else if (offline) notice.setText("Oficina guiada para começar a programar em Python ou JavaScript. A pesquisa em sites só começa quando você pede. Para outros pedidos, você pode revisar o texto e continuar no ChatGPT. Sem internet, abra apps e ajustes do Android.");
+            else if (JarvisApi.isCloud(selected[0])) notice.setText(name + " · inferência remota, sem download de pesos. O texto e o contexto recente são enviados ao Hugging Face e ao provedor de inferência. A conta e o provedor precisam permitir seu uso. Consulte os limites e não autorize gastos sem o responsável. Os dois modelos compartilham o token criptografado."
+                    + (api.configured(selected[0]) ? " Deixe o campo vazio para manter o token salvo." : ""));
             else notice.setText("Opcional: o texto é enviado ao serviço " + name
                     + ". Pode consumir créditos. Use somente se atender aos requisitos de idade e aos termos do serviço."
                     + (api.configured(selected[0]) ? " Deixe a chave em branco para usar a que já está salva." : ""));
@@ -779,7 +790,7 @@ final class JarvisPanel {
                 return;
             }
             api.remove(selected[0]);
-            if (selected[0].equals(api.provider())) api.setProvider(JarvisApi.LOCAL);
+            if (selected[0].equals(api.provider()) || (JarvisApi.isCloud(selected[0]) && JarvisApi.isCloud(api.provider()))) api.setProvider(JarvisApi.LOCAL);
             resetConversation();
             refreshMode();
             d.dismiss();
@@ -789,7 +800,7 @@ final class JarvisPanel {
             String key = field.getText().toString().trim();
             if (!offline && (!key.isEmpty() || !api.configured(selected[0]))) {
                 boolean google = JarvisApi.GEMINI.equals(selected[0]);
-                boolean valid = google ? key.length() >= 20 : key.startsWith("sk-") && key.length() >= 12;
+                boolean valid = JarvisApi.isCloud(selected[0]) ? JarvisCloudModel.validToken(key) : google ? key.length() >= 20 : key.startsWith("sk-") && key.length() >= 12;
                 if (!valid || key.matches(".*\\s.*")) {
                     field.setError("Confira a chave " + JarvisApi.providerName(selected[0]));
                     return;
@@ -879,7 +890,7 @@ final class JarvisPanel {
     }
 
     private boolean looksLikeSecret(String text) {
-        return text.matches("(?s).*(sk-[A-Za-z0-9_-]{18,}|AIza[A-Za-z0-9_-]{25,}|gsk_[A-Za-z0-9_-]{20,}|ghp_[A-Za-z0-9]{20,}).*");
+        return JarvisCloudModel.containsToken(text) || text.matches("(?s).*(sk-[A-Za-z0-9_-]{18,}|AIza[A-Za-z0-9_-]{25,}|gsk_[A-Za-z0-9_-]{20,}|ghp_[A-Za-z0-9]{20,}).*");
     }
 
     private boolean saveMemory(List<JarvisLocalBrain.Lesson> updated) {
@@ -1117,7 +1128,7 @@ final class JarvisPanel {
                 }
                 JSONArray conversation = new JSONArray().put(message("system",
                         "Você é o Jarvis do AURA OS. Responda em português brasileiro, com clareza. Interprete o objetivo antes de responder. Um convite como “vamos programar” inicia uma colaboração: pergunte o que a pessoa quer criar e use as escolhas anteriores. Quando o pedido já estiver claro, entregue o código ou a resposta diretamente. Use o contexto para entender perguntas de continuação, explique com um exemplo quando útil e peça o detalhe que falta em perguntas ambíguas. Se faltar informação, responda a parte que puder, identifique a dúvida concreta e peça só o dado necessário. Diferencie uma hipótese de um fato confirmado. Quando houver mais de uma interpretação plausível, diga qual usou. Não invente fontes nem diga que executou comandos no celular. Este assistente pode ser usado por adolescentes: mantenha as respostas apropriadas para a idade e seguras."));
-                int first = JarvisApi.isQwen(provider) ? Math.max(0, context.size()-4) : 0;
+                int first = JarvisApi.isQwen(provider) ? Math.max(0, context.size()-4) : JarvisApi.isCloud(provider) ? Math.max(0, context.size()-JarvisCloudModel.HISTORY_MESSAGES) : 0;
                 for (int i = first; i < context.size(); i++) conversation.put(context.get(i));
                 conversation.put(message("user", question));
                 String response = api.reply(provider, conversation);

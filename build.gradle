@@ -17,8 +17,8 @@ android {
         applicationId providers.environmentVariable('AURORA_TEST_APP_ID').getOrElse('com.aurora.launcher.biblioteca')
         minSdk 26
         targetSdk 35
-        versionCode 54
-        versionName '1.42.0'
+        versionCode 56
+        versionName '1.42.2'
     }
 
     sourceSets {

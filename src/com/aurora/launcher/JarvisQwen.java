@@ -20,15 +20,16 @@ final class JarvisQwen {
         connection.setDoOutput(true);
         connection.setRequestProperty("Authorization", "Bearer " + engine.authorization());
         connection.setRequestProperty("Content-Type", "application/json");
-        JSONObject body = new JSONObject().put("model", "qwen2.5-" + model.parameters + "b-instruct")
+        JSONObject body = new JSONObject().put("model", model.modelId())
                 .put("messages", conversation).put("max_tokens", 384)
                 .put("temperature", 0.6).put("stream", false);
+        if (model == JarvisQwenModel.QWEN3) body.put("chat_template_kwargs", new JSONObject().put("enable_thinking", false));
         try {
             try (java.io.OutputStream out = connection.getOutputStream()) {
                 out.write(body.toString().getBytes(StandardCharsets.UTF_8));
             }
             int status = connection.getResponseCode();
-            if (status != 200) throw new JarvisApi.ApiError("Qwen local retornou erro " + status + ". Confira o servidor e o contexto.");
+            if (status != 200) throw new JarvisApi.ApiError("Modelo local retornou erro " + status + ". Confira o servidor e o contexto.");
             try (InputStream in = connection.getInputStream(); ByteArrayOutputStream result = new ByteArrayOutputStream()) {
                 byte[] buffer = new byte[4096];
                 int n;
@@ -38,11 +39,11 @@ final class JarvisQwen {
                 }
                 String answer = new JSONObject(result.toString("UTF-8")).getJSONArray("choices")
                         .getJSONObject(0).getJSONObject("message").optString("content", "").trim();
-                if (answer.isEmpty()) throw new JarvisApi.ApiError("Qwen não retornou texto.");
+                if (answer.isEmpty()) throw new JarvisApi.ApiError("O modelo local não retornou texto.");
                 return answer;
             }
         } catch (java.io.IOException e) {
-            throw new JarvisApi.ApiError("Motor Qwen indisponível. Feche e abra o Jarvis para tentar novamente.");
+            throw new JarvisApi.ApiError("Motor local indisponível. Feche e abra o Jarvis para tentar novamente.");
         } finally {
             connection.disconnect();
         }

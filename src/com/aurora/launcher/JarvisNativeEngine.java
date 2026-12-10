@@ -35,7 +35,7 @@ final class JarvisNativeEngine {
         SharedPreferences prefs = context.getSharedPreferences("jarvis_models", Context.MODE_PRIVATE);
         long id = prefs.getLong(selection.idKey(), -1);
         if (id < 0 || prefs.getLong(selection.checkedKey(), -2) != id || prefs.getInt(selection.resultKey(), 0) != 1)
-            throw new JarvisApi.ApiError("Em Cérebro, baixe o Qwen e aguarde a verificação do modelo.");
+            throw new JarvisApi.ApiError("Em Cérebro, baixe o modelo selecionado e aguarde a verificação do modelo.");
         File model = modelFile(context, selection);
         if (model == null || !model.canRead() || model.length() != selection.size) {
             model = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), selection.fileName);
@@ -84,7 +84,7 @@ final class JarvisNativeEngine {
         try {
             for (int n = 0; n < 240; n++) {
                 if (disposed || Thread.currentThread().isInterrupted()) throw new InterruptedException();
-                if (!process.isAlive()) throw new JarvisApi.ApiError("O motor local não conseguiu carregar o Qwen. Confira a memória disponível.");
+                if (!process.isAlive()) throw new JarvisApi.ApiError("O motor local não conseguiu carregar o modelo selecionado. Confira a memória disponível.");
                 HttpURLConnection request = null;
                 try {
                     request = (HttpURLConnection) new URL("http://127.0.0.1:" + port + "/health").openConnection(Proxy.NO_PROXY);
@@ -99,7 +99,7 @@ final class JarvisNativeEngine {
                 }
                 Thread.sleep(500);
             }
-            throw new JarvisApi.ApiError("O Qwen demorou para carregar. Tente novamente.");
+            throw new JarvisApi.ApiError("O modelo local demorou para carregar. Tente novamente.");
         } catch (Exception failure) {
             stop();
             throw failure;

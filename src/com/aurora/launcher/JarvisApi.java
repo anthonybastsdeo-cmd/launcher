@@ -30,30 +30,40 @@ final class JarvisApi {
     static final String LOCAL = "local";
     static final String QWEN = "qwen";
     static final String QWEN_SMALL = "qwen05";
-    static boolean isQwen(String provider) { return QWEN.equals(provider) || QWEN_SMALL.equals(provider); }
+    static final String SMOL = "smollm2";
+    static final String QWEN3 = "qwen3";
+    // Legacy method name: includes every native local model.
+    static boolean isQwen(String provider) { return JarvisQwenModel.supports(provider); }
     static final String OPENAI = "openai";
     static final String GEMINI = "gemini";
+    static final String GPT_OSS = JarvisCloudModel.GPT_OSS;
+    static final String QWEN_CLOUD = JarvisCloudModel.QWEN_38;
+    static boolean isCloud(String provider) { return JarvisCloudModel.supports(provider); }
+
+    private static String knownProvider(String provider) {
+        return isQwen(provider) || isCloud(provider) || GEMINI.equals(provider) || OPENAI.equals(provider) ? provider : LOCAL;
+    }
 
     String provider() {
         String selected = secrets.getString("active_provider_v2", LOCAL);
-        return isQwen(selected) ? selected : GEMINI.equals(selected) ? GEMINI : OPENAI.equals(selected) ? OPENAI : LOCAL;
+        return knownProvider(selected);
     }
 
     void setProvider(String provider) {
-        secrets.edit().putString("active_provider_v2", isQwen(provider) ? provider : GEMINI.equals(provider) ? GEMINI : OPENAI.equals(provider) ? OPENAI : LOCAL).apply();
+        secrets.edit().putString("active_provider_v2", knownProvider(provider)).apply();
     }
 
-    private static String keyName(String provider) { return GEMINI.equals(provider) ? "gkey" : "key"; }
+    private static String keyName(String provider) { return isCloud(provider) ? "hfkey" : GEMINI.equals(provider) ? "gkey" : "key"; }
 
-    private static String ivName(String provider) { return GEMINI.equals(provider) ? "giv" : "iv"; }
+    private static String ivName(String provider) { return isCloud(provider) ? "hfiv" : GEMINI.equals(provider) ? "giv" : "iv"; }
 
     static boolean withoutKey(String provider) { return LOCAL.equals(provider) || isQwen(provider); }
 
-    static String providerName(String provider) { return isQwen(provider) ? JarvisQwenModel.forProvider(provider).name() : LOCAL.equals(provider) ? "Conversa e pesquisa" : GEMINI.equals(provider) ? "Gemini" : "OpenAI"; }
+    static String providerName(String provider) { return isCloud(provider) ? JarvisCloudModel.name(provider) : isQwen(provider) ? JarvisQwenModel.forProvider(provider).name() : LOCAL.equals(provider) ? "Conversa e pesquisa" : GEMINI.equals(provider) ? "Gemini" : "OpenAI"; }
 
     boolean configured() { return configured(provider()); }
 
-    boolean configured(String provider) { return withoutKey(provider) || secrets.contains(keyName(provider)); }
+    boolean configured(String provider) { return withoutKey(provider) || (secrets.contains(keyName(provider)) && secrets.contains(ivName(provider))); }
 
     void remove(String provider) {
         if (!withoutKey(provider)) secrets.edit().remove(keyName(provider)).remove(ivName(provider)).apply();
@@ -73,13 +83,14 @@ final class JarvisApi {
     }
 
     void save(String provider, String token) throws Exception {
-        if (withoutKey(provider)) throw new IllegalArgumentException("Local mode does not use an API key");
+        if (withoutKey(provider) || !knownProvider(provider).equals(provider)) throw new IllegalArgumentException("Invalid API provider");
+        if (isCloud(provider) && !JarvisCloudModel.validToken(token)) throw new IllegalArgumentException("Invalid Hugging Face token");
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
         cipher.init(Cipher.ENCRYPT_MODE, key());
         byte[] encrypted = cipher.doFinal(token.getBytes(StandardCharsets.UTF_8));
         if (!secrets.edit().putString(keyName(provider), Base64.encodeToString(encrypted, Base64.NO_WRAP))
                 .putString(ivName(provider), Base64.encodeToString(cipher.getIV(), Base64.NO_WRAP))
-                .putString("active_provider_v2", GEMINI.equals(provider) ? GEMINI : OPENAI).commit())
+                .putString("active_provider_v2", knownProvider(provider)).commit())
             throw new java.io.IOException();
     }
 
@@ -95,18 +106,24 @@ final class JarvisApi {
         if (LOCAL.equals(provider)) throw new IllegalArgumentException("Local mode cannot make network requests");
         if (isQwen(provider)) return JarvisQwen.reply(engine, JarvisQwenModel.forProvider(provider), conversation);
         boolean gemini = GEMINI.equals(provider);
+        boolean cloud = isCloud(provider);
+        if (!cloud && !gemini && !OPENAI.equals(provider)) throw new ApiError("Modelo desconhecido.");
+        if (!configured(provider)) throw new ApiError("Configure a chave em Cérebro.");
         String credential = token(provider);
         HttpsURLConnection request = (HttpsURLConnection)
-                new URL(gemini ? "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+                new URL(cloud ? JarvisCloudModel.ENDPOINT : gemini ? "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
                         : "https://api.openai.com/v1/chat/completions").openConnection();
         request.setInstanceFollowRedirects(false);
         request.setRequestMethod("POST");
         request.setConnectTimeout(12000);
-        request.setReadTimeout(25000);
+        request.setReadTimeout(cloud ? JarvisCloudModel.READ_TIMEOUT_MS : 25000);
         request.setDoOutput(true);
         request.setRequestProperty("Authorization", "Bearer " + credential);
         request.setRequestProperty("Content-Type", "application/json");
-        JSONObject body = gemini
+        JSONObject body = cloud
+                ? new JSONObject().put("model", JarvisCloudModel.id(provider)).put("max_tokens", JarvisCloudModel.MAX_TOKENS)
+                        .put("stream", false).put("messages", conversation)
+                : gemini
                 ? new JSONObject().put("model", "gemini-flash-latest").put("reasoning_effort", "low")
                         .put("max_tokens", 2048).put("messages", conversation)
                 : new JSONObject().put("model", "gpt-4.1-mini")
@@ -117,6 +134,8 @@ final class JarvisApi {
             }
             int status = request.getResponseCode();
             if (status == 401 || status == 403) throw new ApiError("Confira a chave e as permissões da API.");
+            if (status == 402) throw new ApiError("Créditos insuficientes. Confira o limite da conta, sem ativar cobranças automaticamente.");
+            if (status == 503 || status == 502) throw new ApiError("Modelo temporariamente indisponível. Tente mais tarde.");
             if (status == 429) throw new ApiError("A API atingiu o limite de uso ou de créditos.");
             if (status != 200) throw new ApiError("A API retornou o erro " + status + ".");
             try (InputStream in = request.getInputStream();
@@ -131,7 +150,7 @@ final class JarvisApi {
                         .getJSONArray("choices").getJSONObject(0).getJSONObject("message");
                 String answer = message.optString("content", "").trim();
                 if (answer.isEmpty()) answer = message.optString("refusal", "").trim();
-                if (answer.isEmpty() || "null".equals(answer)) throw new ApiError("A API não retornou texto.");
+                if (answer.isEmpty() || "null".equals(answer)) throw new ApiError("A API não retornou uma resposta final. Tente uma pergunta mais curta.");
                 return answer;
             }
         } finally {

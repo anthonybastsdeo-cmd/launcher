@@ -233,7 +233,7 @@ final class JarvisModelDownload extends LinearLayout {
             if (result != VERIFIED) prefs.edit().putInt(CHECK_RESULT, result).apply();
         }
         if (result == VERIFIED) {
-            download.setText("Modelo Qwen baixado");
+            download.setText("Modelo baixado: " + model.name());
             status.setText("Arquivo íntegro (SHA-256)\n" + model.fileName
                     + "\nSelecione Ativar e envie uma pergunta. O motor será iniciado automaticamente.");
         } else if (result == INVALID || result == CHECK_ERROR) {
@@ -279,7 +279,7 @@ final class JarvisModelDownload extends LinearLayout {
 
     private void confirmRemoval(long id, boolean completedFile) {
         new AlertDialog.Builder(host)
-                .setTitle(completedFile ? "Excluir download do Qwen?" : "Cancelar download do Qwen?")
+                .setTitle(completedFile ? "Excluir download do modelo?" : "Cancelar download do modelo?")
                 .setMessage(completedFile ? "O arquivo baixado será excluído." : "A parte já baixada será descartada.")
                 .setNegativeButton("Voltar", null)
                 .setPositiveButton(completedFile ? "Excluir" : "Cancelar download", (dialog, which) -> {
